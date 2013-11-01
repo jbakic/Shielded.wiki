@@ -1,1 +1,1 @@
-2013-11-01 - [Inner Workings](Inner Workings)
+2013-11-01 - [Inner Workings](Inner-Workings)
