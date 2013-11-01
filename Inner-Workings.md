@@ -12,7 +12,7 @@ A read stamp is taken as the current value of Shield._lastStamp (type: long, 64 
 
 Shielded does commit-time locking - acquiring a global lock before commit, while checking whether each of the accessed IShielded objects allows it. As they are checked, the IShieldeds will, if they have changes to write, lock themselves. As soon as the check is done, the global lock is released, and the write then continues, provided that there were no conflicts. So, the time spent under global lock should be relatively short, proportional to the number of accessed Shielded fields. This is obviously very sensitive to IShielded implementation details, which is why this interface is internal.
 
-While an IShielded is locked, no other thread can commit into it (i.e. their IShielded.CanCommit calls return false), and reads get spinwaited, but only if their read stamp is >= than the writer stamp. In that case they will be spinwaited until the write completes, and then read the new value.
+While an IShielded is locked, no other thread can commit into it (i.e. their IShielded.CanCommit calls return false), and reads get spinwaited, but only if their read stamp is >= than the writer stamp. In that case they will be spinwaited until the write completes, and then read the new value. Since stamps keep incrementing, spinwaiting can happen at the beginning of a transaction, and gets less likely with time.
 
 _When Shielded.csproj is compiled with the SERVER symbol defined, it will not spinwait, but will use Monitor.Wait and Monitor.PulseAll commands to put threads to sleep while they are waiting for a write to complete. This behaves much better when a large number of threads (much larger than the CPU count) is competing over the same fields._
 
