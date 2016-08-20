@@ -5,7 +5,8 @@ The outline of a transaction looks like this:
 1. Acquire a reading ticket, and prepare internal tracking structures
 2. Execute the transaction delegate
 3. If no writes were made anywhere, release everything and we're done
-    * All registered commit side effects get executed before returning
+    * All registered commit side effects get executed before returning, incl.
+    sync ones.
 4. Run the PreCommit subscriptions that are interested in the fields that are about to be changed
 5. Run the commutes, if any
 6. Run the commit check:
@@ -13,14 +14,15 @@ The outline of a transaction looks like this:
     * If not, roll back and start from 1.
     * NB that only this step runs under a global lock
 7. If this is a RunToCommit call, we stop here. The caller receives a callback object, using which they can continue this process from the next step, from any thread in the system, or they can later choose to roll it all back.
-8. Run WhenCommitting subscriptions
-9. Commit
+8. Run the sync side-effects, if any
+9. Run WhenCommitting subscriptions
+10. Commit
 
 A commit is composed of these steps:
 
 1. Commit the fields, making the changes visible
 2. Release the write stamp lock and the reader ticket, and dispose of all transactional tracking structures and local data storage
-3. Run all commit side effects, and all Conditionals that are interested in the fields that were just written
+3. Run all non-sync commit side effects, and all Conditionals that are interested in the fields that were just written
 
 And a rollback:
 
@@ -38,5 +40,5 @@ Some points worth noting:
     * WhenCommitting exceptions are also wrapped in an AggregateException, and they bubble out of InTransaction calls, but never from RunToCommit calls. If using RunToCommit, the WhenCommitting subscriptions execute when you call Commit on the continuation object. So, if they throw at that point, the AggregateException will bubble out of the Commit call and the transaction will have been rolled back. In either case, they too will all get the chance to run, even if some of them throw.
         * Put more simply, do not let any exceptions bubble out of your WhenCommitting subscriptions!
         * A possible future change is that exceptions from WhenCommitting subscriptions will not be able to cause a commit to fail. They all get a chance to run, and if just one of them throws, and others succeed and leave their effects elsewhere, it seems more appropriate to keep the committed data inside Shielded fields.
-    * Exceptions in side effects or conditionals (so, all the mechanisms triggered after a transaction is complete) are also aggregated together in an AggregateException, and bubble out of InTransaction calls, or Commit calls on a continuation, but in this case the main transaction has already been committed. Likewise, they all get to run, even if some throw. (NB that this means that a transaction that enlists a throwing side effect cannot cause the conditionals to get skipped! If it commits, it triggers conditionals.)
+    * Exceptions in non-sync side effects or conditionals (so, all the mechanisms triggered after a transaction is complete) are also aggregated together in an AggregateException, and bubble out of InTransaction calls, or Commit calls on a continuation, but in this case the main transaction has already been committed. Likewise, they all get to run, even if some throw. (NB that this means that a transaction that enlists a throwing side effect cannot cause the conditionals to get skipped!)
     * ThreadAbort exceptions - the library is written to be safe against them, but this would currently need more testing to confirm. All critical steps are performed in finally blocks, and the CLR guarantees not to interrupt those with ThreadAborts. Most notably, the main transaction running method, Shield.TransactionRun will try to do a full rollback in it's finally block, if it is reached and the transaction still remains open. However, they may jump into unexpected parts of the process, and interrupt many things. E.g. they may be thrown in between two side effects, or between them and conditionals. We protect against them during a write, however, because otherwise we could leave part of the writes visible, and part lost.
